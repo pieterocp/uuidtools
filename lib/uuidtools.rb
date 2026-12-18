@@ -70,6 +70,17 @@ module UUIDTools
     # @api private
     @@mutex = Mutex.new
 
+    @@node_cache_mac = nil
+
+    @@node_cache_nodes = nil
+
+    PARSE_REGEXP = /\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z/
+    HEX_VALUES = Array.new(256).tap do |values|
+      "0123456789abcdef".each_byte.with_index { |byte, i| values[byte] = i }
+      "ABCDEF".each_byte.with_index { |byte, i| values[byte] = i + 10 }
+    end.freeze
+    private_constant :PARSE_REGEXP, :HEX_VALUES
+
     ##
     # Creates a new UUID structure from its component values.
     # @see UUID.md5_create
@@ -156,17 +167,34 @@ module UUIDTools
         raise TypeError,
           "Expected String, got #{uuid_string.class.name} instead."
       end
-      uuid_components = uuid_string.downcase.scan(UUIDTools::UUID_REGEXP).first
-      raise ArgumentError, "Invalid UUID format." if uuid_components.nil?
-      time_low = uuid_components[0].to_i(16)
-      time_mid = uuid_components[1].to_i(16)
-      time_hi_and_version = uuid_components[2].to_i(16)
-      clock_seq_hi_and_reserved = uuid_components[3].to_i(16)
-      clock_seq_low = uuid_components[4].to_i(16)
-      nodes = []
-      6.times do |i|
-        nodes << uuid_components[5][(i * 2)..(i * 2) + 1].to_i(16)
+      valid_format = if PARSE_REGEXP.respond_to?(:match?)
+        PARSE_REGEXP.match?(uuid_string)
+      else
+        PARSE_REGEXP =~ uuid_string # Ruby 2.3
       end
+      raise ArgumentError, "Invalid UUID format." unless valid_format
+
+      # The validated first hyphen terminates to_i; no substring is needed.
+      time_low = uuid_string.to_i(16)
+      hex = HEX_VALUES
+      time_mid = (hex[uuid_string.getbyte(9)] << 12) |
+        (hex[uuid_string.getbyte(10)] << 8) |
+        (hex[uuid_string.getbyte(11)] << 4) | hex[uuid_string.getbyte(12)]
+      time_hi_and_version = (hex[uuid_string.getbyte(14)] << 12) |
+        (hex[uuid_string.getbyte(15)] << 8) |
+        (hex[uuid_string.getbyte(16)] << 4) | hex[uuid_string.getbyte(17)]
+      clock_seq_hi_and_reserved =
+        hex[uuid_string.getbyte(19)] * 16 + hex[uuid_string.getbyte(20)]
+      clock_seq_low =
+        hex[uuid_string.getbyte(21)] * 16 + hex[uuid_string.getbyte(22)]
+      nodes = [
+        hex[uuid_string.getbyte(24)] * 16 + hex[uuid_string.getbyte(25)],
+        hex[uuid_string.getbyte(26)] * 16 + hex[uuid_string.getbyte(27)],
+        hex[uuid_string.getbyte(28)] * 16 + hex[uuid_string.getbyte(29)],
+        hex[uuid_string.getbyte(30)] * 16 + hex[uuid_string.getbyte(31)],
+        hex[uuid_string.getbyte(32)] * 16 + hex[uuid_string.getbyte(33)],
+        hex[uuid_string.getbyte(34)] * 16 + hex[uuid_string.getbyte(35)]
+      ]
       return self.new(time_low, time_mid, time_hi_and_version,
         clock_seq_hi_and_reserved, clock_seq_low, nodes)
     end
@@ -198,29 +226,9 @@ module UUIDTools
         raw_string = raw_string[start_index...raw_length]
       end
 
-      raw_bytes = []
-      if raw_string[0].respond_to? :ord
-        for i in 0...raw_string.size
-          raw_bytes << raw_string[i].ord
-        end
-      else
-        raw_bytes = raw_string
-      end
-
-      time_low = ((raw_bytes[0] << 24) +
-                  (raw_bytes[1] << 16)  +
-                  (raw_bytes[2] << 8)  +
-                   raw_bytes[3])
-      time_mid = ((raw_bytes[4] << 8) +
-                   raw_bytes[5])
-      time_hi_and_version = ((raw_bytes[6] << 8) +
-                              raw_bytes[7])
-      clock_seq_hi_and_reserved = raw_bytes[8]
-      clock_seq_low = raw_bytes[9]
-      nodes = []
-      for i in 10...16
-        nodes << raw_bytes[i]
-      end
+      time_low, time_mid, time_hi_and_version,
+        clock_seq_hi_and_reserved, clock_seq_low, *nodes =
+        raw_string.unpack("NnnC2C6")
 
       return self.new(time_low, time_mid, time_hi_and_version,
                       clock_seq_hi_and_reserved, clock_seq_low, nodes)
@@ -298,18 +306,21 @@ module UUIDTools
         gmt_timestamp_100_nanoseconds = (gmt_timestamp.tv_sec * 10000000) +
           (gmt_timestamp.tv_usec * 10) + 0x01B21DD213814000
         mac_address = self.mac_address
-        node_id = 0
         if mac_address != nil
-          nodes = mac_address.split(":").collect do |octet|
-            octet.to_i(16)
+          # Parsing the MAC address is only needed when it changes.
+          if @@node_cache_mac != mac_address
+            @@node_cache_nodes = mac_address.split(":").collect do |octet|
+              octet.to_i(16)
+            end
+            @@node_cache_mac = mac_address.dup
           end
+          nodes = @@node_cache_nodes.dup
         else
-          nodes = SecureRandom.random_bytes(6).unpack("C*")
+          nodes = SecureRandom.random_bytes(6).unpack("C6")
           nodes[0] |= 0b00000001
         end
-        6.times do |i|
-          node_id += (nodes[i] << (40 - (i * 8)))
-        end
+        node_id = 0
+        nodes.each { |node| node_id = (node_id << 8) | node }
         clock_sequence = @@last_clock_sequence
         if clock_sequence.nil?
           clock_sequence = self.convert_byte_string_to_int(
@@ -551,12 +562,9 @@ module UUIDTools
     #
     # @api private
     def generate_s
-      result = sprintf("%8.8x-%4.4x-%4.4x-%2.2x%2.2x-", @time_low, @time_mid,
-        @time_hi_and_version, @clock_seq_hi_and_reserved, @clock_seq_low);
-      6.times do |i|
-        result << sprintf("%2.2x", @nodes[i])
-      end
-      return result.downcase
+      return sprintf("%8.8x-%4.4x-%4.4x-%2.2x%2.2x-%2.2x%2.2x%2.2x%2.2x%2.2x%2.2x",
+        @time_low, @time_mid, @time_hi_and_version,
+        @clock_seq_hi_and_reserved, @clock_seq_low, *@nodes)
     end
 
     ##
@@ -762,9 +770,7 @@ module UUIDTools
       hash = hash_class.new
       hash.update(namespace.raw)
       hash.update(name)
-      hash_string = hash.to_s[0..31]
-      new_uuid = self.parse("#{hash_string[0..7]}-#{hash_string[8..11]}-" +
-        "#{hash_string[12..15]}-#{hash_string[16..19]}-#{hash_string[20..31]}")
+      new_uuid = self.parse_raw(hash.digest[0, 16])
 
       new_uuid.time_hi_and_version &= 0x0FFF
       new_uuid.time_hi_and_version |= (version << 12)
@@ -777,9 +783,7 @@ module UUIDTools
     # @api private
     def self.convert_int_to_byte_string(integer, size)
       byte_string = +""
-      if byte_string.respond_to?(:force_encoding)
-        byte_string.force_encoding(Encoding::ASCII_8BIT)
-      end
+      byte_string.force_encoding(Encoding::ASCII_8BIT)
       size.times do |i|
         byte_string << ((integer >> (((size - 1) - i) * 8)) & 0xFF)
       end
@@ -794,17 +798,7 @@ module UUIDTools
       end
 
       integer = 0
-      size = byte_string.size
-      if byte_string[0].respond_to? :ord
-        for i in 0...size
-          integer += (byte_string[i].ord << (((size - 1) - i) * 8))
-        end
-      else
-        for i in 0...size
-          integer += (byte_string[i] << (((size - 1) - i) * 8))
-        end
-      end
-      
+      byte_string.each_byte { |byte| integer = (integer << 8) | byte }
       return integer
     end
   end

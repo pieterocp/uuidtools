@@ -72,9 +72,9 @@ jobs:
           # Ubuntu
           - { os: ubuntu-22.04, ruby: 3.4 }
           # macOS
-          - { os: macos-13,     ruby: 3.4 }
+          - { os: macos-15,     ruby: 3.4 }
           # Windows
-          - { os: windows-2019, ruby: 3.4 }
+          - { os: windows-2025, ruby: 3.4 }
           - { os: windows-2022, ruby: 3.4 }
           - { os: windows-2022, ruby: jruby-9.4 }
           # allowed to fail
