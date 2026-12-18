@@ -70,6 +70,10 @@ module UUIDTools
     # @api private
     @@mutex = Mutex.new
 
+    @@node_cache_mac = nil
+
+    @@node_cache_nodes = nil
+
     ##
     # Creates a new UUID structure from its component values.
     # @see UUID.md5_create
@@ -276,18 +280,21 @@ module UUIDTools
         gmt_timestamp_100_nanoseconds = (gmt_timestamp.tv_sec * 10000000) +
           (gmt_timestamp.tv_usec * 10) + 0x01B21DD213814000
         mac_address = self.mac_address
-        node_id = 0
         if mac_address != nil
-          nodes = mac_address.split(":").collect do |octet|
-            octet.to_i(16)
+          # Parsing the MAC address is only needed when it changes.
+          if @@node_cache_mac != mac_address
+            @@node_cache_nodes = mac_address.split(":").collect do |octet|
+              octet.to_i(16)
+            end
+            @@node_cache_mac = mac_address.dup
           end
+          nodes = @@node_cache_nodes.dup
         else
-          nodes = SecureRandom.random_bytes(6).unpack("C*")
+          nodes = SecureRandom.random_bytes(6).unpack("C6")
           nodes[0] |= 0b00000001
         end
-        6.times do |i|
-          node_id += (nodes[i] << (40 - (i * 8)))
-        end
+        node_id = 0
+        nodes.each { |node| node_id = (node_id << 8) | node }
         clock_sequence = @@last_clock_sequence
         if clock_sequence.nil?
           clock_sequence = self.convert_byte_string_to_int(
