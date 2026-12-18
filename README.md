@@ -1,5 +1,3 @@
-[![Build Status](https://secure.travis-ci.org/sporkmonger/uuidtools.svg)](http://travis-ci.org/sporkmonger/uuidtools)
-
 # UUIDTools
 
 <dl>
