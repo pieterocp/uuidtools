@@ -74,6 +74,9 @@ module UUIDTools
 
     @@node_cache_nodes = nil
 
+    PARSE_REGEXP = /\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z/
+    private_constant :PARSE_REGEXP
+
     ##
     # Creates a new UUID structure from its component values.
     # @see UUID.md5_create
@@ -160,15 +163,17 @@ module UUIDTools
         raise TypeError,
           "Expected String, got #{uuid_string.class.name} instead."
       end
-      match = UUIDTools::UUID_REGEXP.match(uuid_string.downcase)
-      raise ArgumentError, "Invalid UUID format." if match.nil?
-      uuid_components = match.captures
-      time_low = uuid_components[0].to_i(16)
-      time_mid = uuid_components[1].to_i(16)
-      time_hi_and_version = uuid_components[2].to_i(16)
-      clock_seq_hi_and_reserved = uuid_components[3].to_i(16)
-      clock_seq_low = uuid_components[4].to_i(16)
-      nodes = uuid_components[5].scan(/../).map { |octet| octet.to_i(16) }
+      valid_format = if PARSE_REGEXP.respond_to?(:match?)
+        PARSE_REGEXP.match?(uuid_string)
+      else
+        PARSE_REGEXP =~ uuid_string # Ruby 2.3
+      end
+      raise ArgumentError, "Invalid UUID format." unless valid_format
+
+      # Validate before pack: H* also accepts characters outside hexadecimal.
+      time_low, time_mid, time_hi_and_version,
+        clock_seq_hi_and_reserved, clock_seq_low, *nodes =
+        [uuid_string.delete("-".freeze)].pack("H*".freeze).unpack("NnnC8".freeze)
       return self.new(time_low, time_mid, time_hi_and_version,
         clock_seq_hi_and_reserved, clock_seq_low, nodes)
     end

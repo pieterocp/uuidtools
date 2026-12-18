@@ -20,6 +20,7 @@ if ENV['UUIDTOOLS_BENCH_CHILD']
   url = "http://www.ietf.org/rfc/rfc4122.txt"
   sample = uuid.random_create
   uuid_s = sample.to_s
+  uuid_upper = uuid_s.upcase.freeze
   uuid_raw = sample.raw
   uuid_i = sample.to_i
   uuid_hex = sample.hexdigest
@@ -32,6 +33,8 @@ if ENV['UUIDTOOLS_BENCH_CHILD']
     'Version 4' => proc { uuid.random_create.to_s },
     'Version 5' => proc { uuid.sha1_create(namespace, url).to_s },
     'parse' => proc { uuid.parse(uuid_s) },
+    'parse (uppercase, frozen)' => proc { uuid.parse(uuid_upper) },
+    'parse + to_s' => proc { uuid.parse(uuid_s).to_s },
     'parse_raw' => proc { uuid.parse_raw(uuid_raw) },
     'parse_int' => proc { uuid.parse_int(uuid_i) },
     'parse_hexdigest' => proc { uuid.parse_hexdigest(uuid_hex) },

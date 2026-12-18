@@ -1,6 +1,58 @@
 require File.expand_path("../../spec_helper.rb", __FILE__)
 
 describe UUIDTools::UUID, "when parsing" do
+  it "should decode every field without modifying the input" do
+    string = "01234567-89aB-cDeF-0123-456789aBcDeF".freeze
+    uuid = UUIDTools::UUID.parse(string)
+    expect([uuid.time_low, uuid.time_mid, uuid.time_hi_and_version,
+      uuid.clock_seq_hi_and_reserved, uuid.clock_seq_low, uuid.nodes]).to eql(
+      [0x01234567, 0x89ab, 0xcdef, 0x01, 0x23, [0x45, 0x67, 0x89, 0xab, 0xcd, 0xef]]
+    )
+    expect(string).to eql("01234567-89aB-cDeF-0123-456789aBcDeF")
+    expect(UUIDTools::UUID.parse("00000000-0000-0000-0000-000000000000")).to be_nil_uuid
+    expect(UUIDTools::UUID.parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF").to_i).
+      to eql((1 << 128) - 1)
+  end
+
+  it "should reject malformed strings before decoding hexadecimal" do
+    string = "01234567-89ab-cdef-0123-456789abcdef"
+    string.length.times do |index|
+      invalid = string.dup
+      invalid[index] = (string[index] == "-" ? "0" : "g")
+      expect { UUIDTools::UUID.parse(invalid) }.
+        to raise_error(ArgumentError, "Invalid UUID format.")
+    end
+    ["", string[0, 35], string.delete("-"), " #{string}", "#{string}\n",
+      "#{string}\0", string.sub("a", "\uFF21")].each do |invalid|
+      expect { UUIDTools::UUID.parse(invalid) }.
+        to raise_error(ArgumentError, "Invalid UUID format.")
+    end
+    expect { UUIDTools::UUID.parse(nil) }.to raise_error(TypeError)
+  end
+
+  it "should preserve subclass initialization when parsing" do
+    subclass = Class.new(UUIDTools::UUID) do
+      attr_reader :initialized
+      def initialize(*args)
+        super
+        @initialized = true
+      end
+    end
+    uuid = subclass.parse("01234567-89ab-cdef-0123-456789abcdef")
+    expect(uuid).to be_kind_of(subclass)
+    expect(uuid.initialized).to eql(true)
+  end
+
+  it "should validate with the Ruby 2.3 regexp fallback" do
+    pattern = UUIDTools::UUID.const_get(:PARSE_REGEXP).dup
+    stub_const("UUIDTools::UUID::PARSE_REGEXP", pattern)
+    allow(pattern).to receive(:respond_to?).with(:match?).and_return(false)
+    expect(UUIDTools::UUID.parse("01234567-89AB-CDEF-0123-456789ABCDEF").to_s).
+      to eql("01234567-89ab-cdef-0123-456789abcdef")
+    expect { UUIDTools::UUID.parse("01234567-89ab-cdef-0123-456789abcdeg") }.
+      to raise_error(ArgumentError, "Invalid UUID format.")
+  end
+
   it "should correctly parse the MAC address from a timestamp version UUID" do
     expect(UUIDTools::UUID.timestamp_create.mac_address).to eql(
       UUIDTools::UUID.mac_address
