@@ -75,7 +75,11 @@ module UUIDTools
     @@node_cache_nodes = nil
 
     PARSE_REGEXP = /\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z/
-    private_constant :PARSE_REGEXP
+    HEX_VALUES = Array.new(256).tap do |values|
+      "0123456789abcdef".each_byte.with_index { |byte, i| values[byte] = i }
+      "ABCDEF".each_byte.with_index { |byte, i| values[byte] = i + 10 }
+    end.freeze
+    private_constant :PARSE_REGEXP, :HEX_VALUES
 
     ##
     # Creates a new UUID structure from its component values.
@@ -170,10 +174,27 @@ module UUIDTools
       end
       raise ArgumentError, "Invalid UUID format." unless valid_format
 
-      # Validate before pack: H* also accepts characters outside hexadecimal.
-      time_low, time_mid, time_hi_and_version,
-        clock_seq_hi_and_reserved, clock_seq_low, *nodes =
-        [uuid_string.delete("-".freeze)].pack("H*".freeze).unpack("NnnC8".freeze)
+      # The validated first hyphen terminates to_i; no substring is needed.
+      time_low = uuid_string.to_i(16)
+      hex = HEX_VALUES
+      time_mid = (hex[uuid_string.getbyte(9)] << 12) |
+        (hex[uuid_string.getbyte(10)] << 8) |
+        (hex[uuid_string.getbyte(11)] << 4) | hex[uuid_string.getbyte(12)]
+      time_hi_and_version = (hex[uuid_string.getbyte(14)] << 12) |
+        (hex[uuid_string.getbyte(15)] << 8) |
+        (hex[uuid_string.getbyte(16)] << 4) | hex[uuid_string.getbyte(17)]
+      clock_seq_hi_and_reserved =
+        hex[uuid_string.getbyte(19)] * 16 + hex[uuid_string.getbyte(20)]
+      clock_seq_low =
+        hex[uuid_string.getbyte(21)] * 16 + hex[uuid_string.getbyte(22)]
+      nodes = [
+        hex[uuid_string.getbyte(24)] * 16 + hex[uuid_string.getbyte(25)],
+        hex[uuid_string.getbyte(26)] * 16 + hex[uuid_string.getbyte(27)],
+        hex[uuid_string.getbyte(28)] * 16 + hex[uuid_string.getbyte(29)],
+        hex[uuid_string.getbyte(30)] * 16 + hex[uuid_string.getbyte(31)],
+        hex[uuid_string.getbyte(32)] * 16 + hex[uuid_string.getbyte(33)],
+        hex[uuid_string.getbyte(34)] * 16 + hex[uuid_string.getbyte(35)]
+      ]
       return self.new(time_low, time_mid, time_hi_and_version,
         clock_seq_hi_and_reserved, clock_seq_low, nodes)
     end

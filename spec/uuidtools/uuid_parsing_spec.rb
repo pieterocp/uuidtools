@@ -30,6 +30,19 @@ describe UUIDTools::UUID, "when parsing" do
     expect { UUIDTools::UUID.parse(nil) }.to raise_error(TypeError)
   end
 
+  it "should decode every hexadecimal digit in each field in either case" do
+    16.times do |digit|
+      hex = digit.to_s(16)
+      string = [hex * 8, hex * 4, hex * 4, hex * 4, hex * 12].join("-")
+      expected = UUIDTools::UUID.new(digit * 0x11111111, digit * 0x1111,
+        digit * 0x1111, digit * 0x11, digit * 0x11, [digit * 0x11] * 6)
+      expect(UUIDTools::UUID.parse(string)).to eql(expected)
+      expect(UUIDTools::UUID.parse(string.upcase)).to eql(expected)
+      expect(UUIDTools::UUID.parse(string.force_encoding(Encoding::ASCII_8BIT))).
+        to eql(expected)
+    end
+  end
+
   it "should preserve subclass initialization when parsing" do
     subclass = Class.new(UUIDTools::UUID) do
       attr_reader :initialized
