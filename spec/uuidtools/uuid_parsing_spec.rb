@@ -57,9 +57,11 @@ describe UUIDTools::UUID, "when parsing" do
   end
 
   it "should validate with the Ruby 2.3 regexp fallback" do
-    pattern = UUIDTools::UUID.const_get(:PARSE_REGEXP).dup
-    stub_const("UUIDTools::UUID::PARSE_REGEXP", pattern)
-    allow(pattern).to receive(:respond_to?).with(:match?).and_return(false)
+    # Ruby 2.3 regexps lack match?; an object offering only =~ stands in for one.
+    pattern = UUIDTools::UUID.const_get(:PARSE_REGEXP)
+    legacy = Object.new
+    legacy.define_singleton_method(:=~) { |string| pattern =~ string }
+    stub_const("UUIDTools::UUID::PARSE_REGEXP", legacy)
     expect(UUIDTools::UUID.parse("01234567-89AB-CDEF-0123-456789ABCDEF").to_s).
       to eql("01234567-89ab-cdef-0123-456789abcdef")
     expect { UUIDTools::UUID.parse("01234567-89ab-cdef-0123-456789abcdeg") }.
