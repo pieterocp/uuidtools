@@ -10,13 +10,23 @@ permissions:
 
 jobs:
   benchmark:
+    name: benchmark (${{ matrix.ruby }})
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ruby: '3.4', warmup: 1 }
+          # Truffle needs many warm-up iterations before timings are stable.
+          - { ruby: truffleruby-24.1, warmup: 15 }
+    env:
+      UUIDTOOLS_BENCH_WARMUP: ${{ matrix.warmup }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: head
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
           path: base
@@ -24,9 +34,9 @@ jobs:
       - name: Setup ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.4'
+          ruby-version: ${{ matrix.ruby }}
 
       - name: Compare performance against base
         run: |
           set -o pipefail
-          ruby head/tasks/benchmark_compare.rb base/lib head/lib 25 | tee "$GITHUB_STEP_SUMMARY"
+          ruby head/tasks/benchmark_compare.rb base/lib head/lib 25 | tee -a "$GITHUB_STEP_SUMMARY"

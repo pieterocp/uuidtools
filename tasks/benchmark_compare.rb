@@ -50,7 +50,8 @@ if ENV['UUIDTOOLS_BENCH_CHILD']
   n = 20_000
   results = {}
   cases.each do |name, block|
-    n.times(&block) # warm up
+    # JIT-compiled runtimes (TruffleRuby, JRuby) need far more warm-up.
+    (ENV.fetch('UUIDTOOLS_BENCH_WARMUP', '1').to_i * n).times(&block)
     best = ROUNDS.times.map { Benchmark.realtime { n.times(&block) } }.min
     results[name] = n / best
   end
@@ -73,6 +74,7 @@ end
 base = run(base_lib)
 head = run(head_lib)
 
+puts "Ruby: #{RUBY_DESCRIPTION}\n\n"
 puts "| Benchmark | base (x/s) | head (x/s) | change |"
 puts "|---|---:|---:|---:|"
 regressions = []
